@@ -1,5 +1,7 @@
 // pages/index.tsx
-import { PrismaClient } from '@prisma/client';
+import prisma from "../../lib/prisma";
+import { loadPublicMenu } from "../lib/publicMenu";
+import { setPrivateNoStore, setPublicContentCache } from "../lib/publicCache";
 import { GetServerSideProps } from 'next';
 import Head from 'next/head';
 import HeroSlider from '../components/HeroSlider';
@@ -10,13 +12,7 @@ import Header from 'components/Header';
 import { Menu as MenuComponent } from 'components/Menu';
 import Hero from 'components/Hero';
 import { Analytics } from "@vercel/analytics/next";
-import {
-    HomePageProps,
-    ColecaoProps,
-    MenuData,
-    // Importa apenas LinkItem, não o tipo MenuProps da página
-    LinkItem
-} from '../types/index';
+import type { HomePageProps } from "../types/index";
 import { useState, useEffect } from 'react';
 import { AiOutlineClose } from 'react-icons/ai';
 import ParallaxBanner from 'components/ParallaxBanner';
@@ -26,102 +22,27 @@ import Projetos from 'components/Projetos';
 import Equipe from 'components/Equipe';
 import Structure from 'components/Structure';
 
-// FUNÇÃO SLUGIFY
-function slugify(text: string): string {
-    return text.toString().toLowerCase()
-        .trim()
-        .replace(/\s+/g, '-')
-        .replace(/[^\w-]+/g, '')
-        .replace(/--+/g, '-')
-        .replace(/^-+/, '')
-        .replace(/-+$/, '');
-}
+type PublicPageProps = Pick<HomePageProps, "banners" | "menu" | "testimonials">;
 
-const prisma = new PrismaClient();
-
-export const getServerSideProps: GetServerSideProps<HomePageProps> = async () => {
+export const getServerSideProps: GetServerSideProps<PublicPageProps> = async ({ res }) => {
+    setPrivateNoStore(res);
     try {
-        const [banners, menus, testimonials, faqs, colecoes] = await Promise.all([
+        const [banners, menu, testimonials] = await Promise.all([
             prisma.banner.findMany(),
-            prisma.menu.findMany(),
-            prisma.testimonial.findMany({ orderBy: { createdAt: 'desc' } }),
-            prisma.fAQ.findMany({ orderBy: { pergunta: 'asc' } }),
-            prisma.colecao.findMany({
-                orderBy: {
-                    order: 'asc',
-                },
-                include: {
-                    items: {
-                        orderBy: [
-                            { view: 'desc' },
-                            { like: 'desc' },
-                        ],
-                    },
-                },
-            }),
+            loadPublicMenu(),
+            prisma.testimonial.findMany({ orderBy: { createdAt: "desc" } }),
         ]);
-
-        // 1. Mapeamento para remover 'null' e usar 'undefined'
-        const mappedTestimonials = testimonials.map((t: any) => ({
-            ...t,
-            // Se t.avatarUrl for null, usamos undefined. Se for string, usamos a string.
-            avatarUrl: t.avatarUrl ?? undefined,
-        }));
-
-        const colecoesComSlugs: ColecaoProps[] = colecoes.map((colecao: any) => ({
-            ...colecao,
-            slug: slugify(colecao.title),
-            items: colecao.items.map((item: any) => ({
-                ...item,
-                slug: slugify(`${item.productMark}-${item.productModel}-${item.cor}`),
-            }))
-        }));
-
-        const rawMenu: any | null = menus.length > 0 ? menus[0] : null;
-
-        // O tipo do formattedMenu agora corresponde à estrutura esperada
-        let formattedMenu: MenuData | null = null;
-        if (rawMenu && rawMenu.links && Array.isArray(rawMenu.links)) {
-            const links: LinkItem[] = rawMenu.links.map((link: any) => ({
-                id: link.id,
-                text: link.text,
-                url: link.url,
-            }));
-
-            formattedMenu = {
-                logoUrl: rawMenu.logoUrl || '/images/logo.png',
-                links: links,
-            };
-        }
-
-        return {
-            props: {
-                banners: JSON.parse(JSON.stringify(banners)),
-                // Passa o objeto formatado diretamente para a prop 'menu'
-                menu: JSON.parse(JSON.stringify(formattedMenu)),
-                // 2. Passa os testimonials mapeados e serializados
-                testimonials: JSON.parse(JSON.stringify(mappedTestimonials)),
-                faqs: JSON.parse(JSON.stringify(faqs)),
-                colecoes: JSON.parse(JSON.stringify(colecoesComSlugs)),
-            },
-        };
+        const mappedTestimonials = testimonials.map(t => ({ ...t, avatarUrl: t.avatarUrl ?? undefined }));
+        const props = JSON.parse(JSON.stringify({ banners, menu, testimonials: mappedTestimonials }));
+        setPublicContentCache(res);
+        return { props };
     } catch (error) {
-        console.error("Erro ao buscar dados do banco de dados:", error);
-        return {
-            props: {
-                banners: [],
-                menu: null,
-                testimonials: [],
-                faqs: [],
-                colecoes: [],
-            },
-        };
-    } finally {
-        await prisma.$disconnect();
+        console.error("Erro ao buscar dados públicos:", error);
+        return { props: { banners: [], menu: null, testimonials: [] } };
     }
 };
 
-export default function Home({ banners, menu, testimonials, faqs, colecoes }: HomePageProps) {
+export default function Home({ banners, menu, testimonials }: PublicPageProps) {
     const jsonLd = {
         "@context": "https://schema.org",
         "@type": "LegalService", // Alterado de LocalBusiness para LegalService (ou Lawyer)
