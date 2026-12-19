@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { fetchPublicBlogSummaries, type PublicBlogSummary } from "../lib/publicBlogSummary";
 import { FaWhatsapp, FaInstagram, FaMapMarkerAlt, FaCalendarAlt } from "react-icons/fa";
 // Importamos MdEmail (do seu código anterior) para o ícone de e-mail
 import { MdEmail } from "react-icons/md";
@@ -28,23 +29,6 @@ interface LinkItem {
     target?: string;
 }
 
-interface BlogFoto {
-    id: string;
-    detalhes: string;
-    img: string;
-}
-
-// Interface adaptada para os dados que o Footer precisa (Adicionei 'slug' para o link)
-interface BlogPost {
-    id: string;
-    title: string;
-    slug: string; // Adicionado para o link
-    order: number;
-    publico: boolean;
-    createdAt: string;
-    items: BlogFoto[];
-}
-
 interface MenuProps {
     menuData: {
         logoUrl: string;
@@ -67,15 +51,16 @@ const formatDate = (dateString: string) => {
 };
 
 // Dados de Fallback (para caso não haja posts ou a API falhe)
-const fallbackPosts: BlogPost[] = [
+const fallbackPosts: PublicBlogSummary[] = [
     {
         id: "fb1",
         title: "Problemas com voo? Saiba como a justiça pode te ajudar",
+        subtitle: null,
         slug: "#",
         order: 1,
         publico: true,
         createdAt: new Date().toISOString(),
-        items: [{ id: "i1", detalhes: "Post de Voo", img: "/images/blog-default-1.jpg" }]
+        items: [{ id: "i1", img: "/images/blog-default-1.jpg" }]
     },
 ];
 
@@ -86,7 +71,7 @@ const Footer = ({ menuData }: MenuProps) => {
     // const links = menuData?.links || []; 
 
     // ESTADOS PARA BUSCA DE DADOS
-    const [posts, setPosts] = useState<BlogPost[]>([]);
+    const [posts, setPosts] = useState<PublicBlogSummary[]>([]);
     const [loading, setLoading] = useState(true);
 
     // LÓGICA DE BUSCA DE DADOS
@@ -94,20 +79,8 @@ const Footer = ({ menuData }: MenuProps) => {
         const fetchPosts = async () => {
             setLoading(true);
             try {
-                const res = await fetch("/api/crud/blog", { method: "GET" });
-                const data = await res.json();
-                if (res.ok && data.success) {
-                    const publicPosts = data.posts.filter((p: BlogPost) => p.publico);
-                    // Ordena por 'order' e pega os 3 primeiros
-                    const sortedPosts = publicPosts
-                        .sort((a: BlogPost, b: BlogPost) => a.order - b.order)
-                        .slice(0, 3);
-                    setPosts(sortedPosts);
-                } else {
-                    console.error("Erro ao carregar posts:", data.message);
-                    // Em caso de erro, usa um post de fallback
-                    setPosts(fallbackPosts);
-                }
+                const posts = await fetchPublicBlogSummaries();
+                setPosts(posts.filter(p => p.publico).sort((a, b) => a.order - b.order).slice(0, 3));
             } catch (e) {
                 console.error("Erro ao conectar com a API do blog. Usando fallback.", e);
                 setPosts(fallbackPosts);

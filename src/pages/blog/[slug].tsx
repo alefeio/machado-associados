@@ -1,15 +1,16 @@
-import { PrismaClient } from '@prisma/client';
+import prisma from "../../../lib/prisma";
+import { loadPublicMenu } from "../../lib/publicMenu";
+import { setPrivateNoStore, setPublicContentCache } from "../../lib/publicCache";
 import { GetServerSideProps } from 'next';
 import Head from 'next/head';
 import Image from 'next/image';
 import { Menu as MenuComponent } from 'components/Menu';
 import Footer from 'components/Footer';
 import WhatsAppButton from 'components/WhatsAppButton';
-import { MenuData, LinkItem } from '../../types';
+import { MenuData } from '../../types';
 import { FaCalendarAlt, FaUserCircle } from 'react-icons/fa';
 import { Analytics } from '@vercel/analytics/next';
 
-const prisma = new PrismaClient();
 
 /* -------------------------------------------------------------------------- */
 /*                                   TIPOS                                    */
@@ -63,6 +64,7 @@ const formatDate = (dateString: string) => {
 /* -------------------------------------------------------------------------- */
 
 export const getServerSideProps: GetServerSideProps<BlogPageProps> = async (context) => {
+    setPrivateNoStore(context.res);
     const { slug } = context.query;
     const postSlug = Array.isArray(slug) ? slug[0] : slug;
 
@@ -80,23 +82,7 @@ export const getServerSideProps: GetServerSideProps<BlogPageProps> = async (cont
             return { notFound: true };
         }
 
-        const menus = await prisma.menu.findMany();
-        const rawMenu: any = menus.length ? menus[0] : null;
-
-        let formattedMenu: MenuData | null = null;
-
-        if (rawMenu?.links?.length) {
-            const links: LinkItem[] = rawMenu.links.map((link: any) => ({
-                id: link.id,
-                text: link.text,
-                url: link.url,
-            }));
-
-            formattedMenu = {
-                logoUrl: rawMenu.logoUrl || '/images/logo.png',
-                links,
-            };
-        }
+        const formattedMenu = await loadPublicMenu(true);
 
         const formattedPost: BlogPostProps = {
             id: post.id,
@@ -118,17 +104,15 @@ export const getServerSideProps: GetServerSideProps<BlogPageProps> = async (cont
             })),
         };
 
-        return {
-            props: {
-                post: JSON.parse(JSON.stringify(formattedPost)),
-                menu: JSON.parse(JSON.stringify(formattedMenu)),
-            },
+        const props = {
+            post: JSON.parse(JSON.stringify(formattedPost)),
+            menu: JSON.parse(JSON.stringify(formattedMenu)),
         };
+        setPublicContentCache(context.res);
+        return { props };
     } catch (error) {
         console.error('[BLOG SSR ERROR]', error);
-        return { notFound: true };
-    } finally {
-        await prisma.$disconnect();
+        throw error;
     }
 };
 

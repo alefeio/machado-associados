@@ -2,30 +2,11 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/router'; 
-import { richTextToHtml } from 'utils/richTextToHtml'; 
-
-// Definições de tipo adaptadas para Blog/BlogFoto
-interface BlogFoto {
-    id: string;
-    detalhes: string; // Descrição ou legenda da imagem
-    img: string; // URL da imagem
-}
-
-// 🎯 MUDANÇA 1: Adicionar 'slug' à interface BlogItem
-interface BlogItem {
-    id: string;
-    title: string;
-    subtitle: string;
-    description: string;
-    order: number;
-    publico: boolean;
-    items: BlogFoto[]; 
-    slug: string; // <-- O slug AGORA é necessário para a navegação
-}
+import { fetchPublicBlogSummaries, type PublicBlogSummary } from '../lib/publicBlogSummary';
 
 // O componente Artigos NÃO receberá props (posts)
 const Artigos: React.FC = () => {
-    const [posts, setPosts] = useState<BlogItem[]>([]);
+    const [posts, setPosts] = useState<PublicBlogSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const router = useRouter(); 
     
@@ -36,16 +17,8 @@ const Artigos: React.FC = () => {
     const fetchPosts = async () => {
         setLoading(true);
         try {
-            // Chamada para o endpoint público do blog
-            const res = await fetch("/api/crud/blog", { method: "GET" });
-            const data = await res.json();
-            if (res.ok && data.success) {
-                // Filtra posts públicos e assume que eles já vêm com o slug da API
-                const publicPosts = data.posts.filter((p: BlogItem) => p.publico);
-                setPosts(publicPosts.sort((a: BlogItem, b: BlogItem) => a.order - b.order));
-            } else {
-                console.error("Erro ao carregar posts:", data.message);
-            }
+            const posts = await fetchPublicBlogSummaries();
+            setPosts(posts.filter(p => p.publico).sort((a, b) => a.order - b.order));
         } catch (e) {
             console.error("Erro ao conectar com a API do blog.", e);
         } finally {
@@ -79,7 +52,7 @@ const Artigos: React.FC = () => {
                                     key={post.id}
                                     className="bg-[#0c1a25] rounded-xl shadow-lg overflow-hidden transform transition-transform hover:scale-[1.02] hover:shadow-xl duration-300 cursor-pointer" 
                                     // 🎯 MUDANÇA 3: Ação de clique usa o post.slug
-                                    onClick={() => navigateToPost(post.slug)} 
+                                    onClick={() => navigateToPost(post.slug || post.id)}
                                 >
                                     <div className="relative h-60 w-full">
                                         {post.items.length > 0 ? (
@@ -109,7 +82,7 @@ const Artigos: React.FC = () => {
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 // 🎯 MUDANÇA 4: Clique no botão usa post.slug
-                                                navigateToPost(post.slug); 
+                                                navigateToPost(post.slug || post.id);
                                             }}
                                         >
                                             Ler artigo <span className="ml-2" aria-hidden="true">&rarr;</span>
